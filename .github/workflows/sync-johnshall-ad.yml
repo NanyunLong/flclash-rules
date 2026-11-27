@@ -1,0 +1,43 @@
+name: sync-johnshall-ad
+on:
+  schedule:
+    - cron: '30 0 * * *'  # UTC 00:30 = 北京 08:30
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch & convert
+        run: |
+          set -e
+          curl -fsSL https://raw.githubusercontent.com/Johnshall/Shadowrocket-ADBlock-Rules-Forever/master/sr_ad_only.conf -o sr_ad_only.conf
+          python3 << 'PYEOF'
+          out = []
+          for raw in open('sr_ad_only.conf'):
+              raw = raw.strip()
+              if not raw or raw[0] in '#[':
+                  continue
+              p = raw.split(',')
+              if len(p) < 2:
+                  continue
+              t = p[0].upper()
+              if t in ('DOMAIN-SUFFIX','DOMAIN','DOMAIN-KEYWORD'):
+                  out.append(f"{t},{p[1]}")
+              elif t in ('IP-CIDR','IP-CIDR6'):
+                  out.append(f"{t},{p[1]}")
+          with open('johnshall_ad.list','w') as f:
+              f.write('\n'.join(out) + '\n')
+          print(f"rules: {len(out)}")
+          PYEOF
+      - name: commit & push
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add johnshall_ad.list
+          git diff --cached --quiet && exit 0
+          git commit -m "sync: $(date -u +%Y-%m-%d\ %H:%M) UTC, $(wc -l < johnshall_ad.list) rules"
+          git push
